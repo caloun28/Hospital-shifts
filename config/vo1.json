@@ -1,0 +1,17 @@
+{
+  "nazev": "VO1 - základní 2 dny",
+  "dny": 2,
+  "prvni_den": 0,
+  "den_lidi": 1,
+  "noc_lidi": 1,
+  "max_smen_za_den": 1,
+  "bez_denni_po_nocni": false,
+  "lekari": [
+    {
+      "jmeno": "Adam"
+    },
+    {
+      "jmeno": "Barbora"
+    }
+  ]
+}

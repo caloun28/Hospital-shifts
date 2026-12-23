@@ -1,3 +1,3 @@
 @echo off
-python "%~dp0..\src\main.py"
+py "%~dp0..\src\main.py"
 pause
