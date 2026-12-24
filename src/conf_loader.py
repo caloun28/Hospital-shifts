@@ -1,8 +1,19 @@
 import json
+
 from models import ChybaKonfigurace, Lekar, Nemocnice, OmezeniSmen, ZakazanaDvojice
 
 PLATNE_SMENY = {"den", "noc"}
 PLATNE_KDY = {"vzdy", "vsedni", "vikend"}
+
+
+def nacti_json_soubor(cesta_k_souboru):
+    try:
+        with open(cesta_k_souboru, "r", encoding="utf-8") as soubor:
+            return json.load(soubor)
+    except OSError as chyba:
+        raise ChybaKonfigurace(f"Nepodařilo se otevřít soubor '{cesta_k_souboru}': {chyba}")
+    except json.JSONDecodeError as chyba:
+        raise ChybaKonfigurace(f"Chyba v JSON syntaxi ({cesta_k_souboru}): {chyba}")
 
 
 def zkontroluj_rozsah(minimum, maximum, popis, jmeno_lekare):
@@ -34,39 +45,7 @@ def nacti_omezeni_smen(seznam_omezeni, jmeno_lekare):
     return vysledek
 
 
-def nacti_konfiguraci(cesta_k_souboru):
-    try:
-        with open(cesta_k_souboru, "r", encoding="utf-8") as soubor:
-            data = json.load(soubor)
-    except OSError as chyba:
-        raise ChybaKonfigurace(f"Nepodařilo se otevřít soubor '{cesta_k_souboru}': {chyba}")
-    except json.JSONDecodeError as chyba:
-        raise ChybaKonfigurace(f"Chyba v JSON syntaxi ({cesta_k_souboru}): {chyba}")
-
-    nazev = data.get("nazev", cesta_k_souboru)
-    pocet_dnu = data.get("dny", 0)
-    prvni_den_v_tydnu = data.get("prvni_den", 0)
-    pocet_lekaru_den = data.get("den_lidi", 1)
-    pocet_lekaru_noc = data.get("noc_lidi", 1)
-    pocet_lekaru_vikend_den = data.get("vikend_den_lidi", pocet_lekaru_den)
-    pocet_lekaru_vikend_noc = data.get("vikend_noc_lidi", pocet_lekaru_noc)
-    max_smen_za_den = data.get("max_smen_za_den", 1)
-    zakaz_denni_po_nocni = data.get("bez_denni_po_nocni", False)
-    povinne_kvalifikace = data.get("povinne_kvalifikace", {})
-
-    if pocet_dnu < 1:
-        raise ChybaKonfigurace("Počet dnů musí být alespoň 1.")
-    if prvni_den_v_tydnu < 0 or prvni_den_v_tydnu > 6:
-        raise ChybaKonfigurace("prvni_den musí být číslo 0 (Po) až 6 (Ne).")
-    if max_smen_za_den < 1:
-        raise ChybaKonfigurace("max_smen_za_den musí být alespoň 1.")
-
-    for nazev_pole, hodnota in (
-    ("den_lidi", pocet_lekaru_den), ("noc_lidi", pocet_lekaru_noc), ("vikend_den_lidi", pocet_lekaru_vikend_den),
-    ("vikend_noc_lidi", pocet_lekaru_vikend_noc)):
-        if hodnota < 0:
-            raise ChybaKonfigurace(f"Hodnota '{nazev_pole}' nesmí být záporná.")
-
+def nacti_lekare(data):
     seznam_dat_lekaru = data.get("lekari", [])
     if len(seznam_dat_lekaru) == 0:
         raise ChybaKonfigurace("V konfiguraci není žádný lékař.")
@@ -101,34 +80,66 @@ def nacti_konfiguraci(cesta_k_souboru):
         zkontroluj_rozsah(min_smen_celkem, max_smen_celkem, "celkem", jmeno)
         zkontroluj_rozsah(min_smen_za_tyden, max_smen_za_tyden, "tyden", jmeno)
 
-        seznam_omezeni = data_lekare.get("omezeni_smen", [])
-        casova_omezeni = nacti_omezeni_smen(seznam_omezeni, jmeno)
+        casova_omezeni = nacti_omezeni_smen(data_lekare.get("omezeni_smen", []), jmeno)
 
-        lekar = Lekar(jmeno, data_lekare.get("kvalifikace"), povolene_smeny, data_lekare.get("volno_dny"),
-                      volne_dny_v_tydnu, data_lekare.get("vyjimky_dny"), casova_omezeni, min_smen_celkem,
-                      max_smen_celkem, min_smen_za_tyden, max_smen_za_tyden, data_lekare.get("min_dennich_tyden"),
-                      data_lekare.get("max_dnu_po_sobe"), data_lekare.get("bez_dvou_nocnich", False),
-                      data_lekare.get("jen_s_nekym_z"), preferovana_smena)
+        lekar = Lekar(jmeno, data_lekare.get("kvalifikace"), povolene_smeny, data_lekare.get("volno_dny"), volne_dny_v_tydnu, data_lekare.get("vyjimky_dny"), casova_omezeni, min_smen_celkem, max_smen_celkem, min_smen_za_tyden, max_smen_za_tyden, data_lekare.get("min_dennich_tyden"), data_lekare.get("max_dnu_po_sobe"), data_lekare.get("bez_dvou_nocnich", False), data_lekare.get("jen_s_nekym_z"), preferovana_smena)
         lekari.append(lekar)
 
+    return lekari, vsechna_jmena
+
+
+def zkontroluj_partnery(lekari, vsechna_jmena):
     for lekar in lekari:
         for partner in lekar.musi_slouzit_s_nekym_z:
             if partner not in vsechna_jmena:
                 raise ChybaKonfigurace(f"Lékař {lekar.jmeno}: neznámý partner '{partner}'.")
 
+
+def nacti_zakazane_dvojice(data, vsechna_jmena):
     zakazane_dvojice = []
     for data_dvojice in data.get("zakazane_dvojice", []):
         dvojice = data_dvojice.get("lekari", [])
         if len(dvojice) != 2 or dvojice[0] not in vsechna_jmena or dvojice[1] not in vsechna_jmena:
             raise ChybaKonfigurace(f"Neplatná zakázaná dvojice: {dvojice}.")
+
         kdy_plati = data_dvojice.get("kdy", "vzdy")
         if kdy_plati not in PLATNE_KDY:
             raise ChybaKonfigurace(f"Neplatná hodnota 'kdy' v zakázané dvojici: {kdy_plati}.")
 
         zakazana = ZakazanaDvojice(dvojice[0], dvojice[1], kdy_plati)
         zakazane_dvojice.append(zakazana)
+    return zakazane_dvojice
 
-    nemocnice = Nemocnice(nazev, pocet_dnu, prvni_den_v_tydnu, pocet_lekaru_den, pocet_lekaru_noc,
-                          pocet_lekaru_vikend_den, pocet_lekaru_vikend_noc, max_smen_za_den, zakaz_denni_po_nocni,
-                          povinne_kvalifikace, zakazane_dvojice, lekari)
-    return nemocnice
+
+def vytvor_nemocnici(data, cesta_k_souboru, lekari, zakazane_dvojice):
+    nazev = data.get("nazev", cesta_k_souboru)
+    pocet_dnu = data.get("dny", 0)
+    prvni_den_v_tydnu = data.get("prvni_den", 0)
+    pocet_lekaru_den = data.get("den_lidi", 1)
+    pocet_lekaru_noc = data.get("noc_lidi", 1)
+    pocet_lekaru_vikend_den = data.get("vikend_den_lidi", pocet_lekaru_den)
+    pocet_lekaru_vikend_noc = data.get("vikend_noc_lidi", pocet_lekaru_noc)
+    max_smen_za_den = data.get("max_smen_za_den", 1)
+    zakaz_denni_po_nocni = data.get("bez_denni_po_nocni", False)
+    povinne_kvalifikace = data.get("povinne_kvalifikace", {})
+
+    if pocet_dnu < 1:
+        raise ChybaKonfigurace("Počet dnů musí být alespoň 1.")
+    if prvni_den_v_tydnu < 0 or prvni_den_v_tydnu > 6:
+        raise ChybaKonfigurace("prvni_den musí být číslo 0 (Po) až 6 (Ne).")
+    if max_smen_za_den < 1:
+        raise ChybaKonfigurace("max_smen_za_den musí být alespoň 1.")
+
+    for nazev_pole, hodnota in (("den_lidi", pocet_lekaru_den), ("noc_lidi", pocet_lekaru_noc), ("vikend_den_lidi", pocet_lekaru_vikend_den), ("vikend_noc_lidi", pocet_lekaru_vikend_noc)):
+        if hodnota < 0:
+            raise ChybaKonfigurace(f"Hodnota '{nazev_pole}' nesmí být záporná.")
+
+    return Nemocnice(nazev, pocet_dnu, prvni_den_v_tydnu, pocet_lekaru_den, pocet_lekaru_noc, pocet_lekaru_vikend_den, pocet_lekaru_vikend_noc, max_smen_za_den, zakaz_denni_po_nocni, povinne_kvalifikace, zakazane_dvojice, lekari)
+
+
+def nacti_konfiguraci(cesta_k_souboru):
+    data = nacti_json_soubor(cesta_k_souboru)
+    lekari, vsechna_jmena = nacti_lekare(data)
+    zkontroluj_partnery(lekari, vsechna_jmena)
+    zakazane_dvojice = nacti_zakazane_dvojice(data, vsechna_jmena)
+    return vytvor_nemocnici(data, cesta_k_souboru, lekari, zakazane_dvojice)

@@ -125,7 +125,6 @@ class Lekar:
     def muze_nastoupit_na_smenu(self, smena, odpracovane_smeny, max_smen_za_den, zakaz_denni_po_nocni):
         cislo_dne = smena.cislo_dne
 
-        # kolik směn už lékař má ve stejný den
         pocet_smen_dnes = 0
         for odpracovany_den, odpracovany_typ in odpracovane_smeny:
             if odpracovany_den == cislo_dne:
@@ -134,7 +133,6 @@ class Lekar:
         if pocet_smen_dnes >= max_smen_za_den:
             return False
 
-        # kontrola, jestli měl lékař včera noční směnu
         mel_vcera_nocni = False
         for odpracovany_den, odpracovany_typ in odpracovane_smeny:
             if odpracovany_den == cislo_dne - 1 and odpracovany_typ == "noc":
@@ -146,12 +144,10 @@ class Lekar:
         if self.zakaz_dvou_nocnich_za_sebou and smena.typ_smeny == "noc" and mel_vcera_nocni:
             return False
 
-        # celkový limit směn
         if self.max_smen_celkem is not None:
             if len(odpracovane_smeny) >= self.max_smen_celkem:
                 return False
 
-        # týdenní limit směn
         if self.max_smen_za_tyden is not None:
             pocet_v_tydnu = 0
             for odpracovany_den, odpracovany_typ in odpracovane_smeny:
@@ -161,7 +157,7 @@ class Lekar:
             if pocet_v_tydnu >= self.max_smen_za_tyden:
                 return False
 
-        # maximální počet dní v kuse (počítáme, jen když tento den ještě nesloužil)
+
         if self.max_dnu_za_sebou is not None and pocet_smen_dnes == 0:
             odpracovane_dny = set()
             for odpracovany_den, odpracovany_typ in odpracovane_smeny:
@@ -196,7 +192,7 @@ class Nemocnice:
         self.zakazane_dvojice = list(zakazane_dvojice)
         self.lekari = list(lekari)
 
-        # slovník pro rychlé vyhledání lékaře podle jména
+
         self.lekari_podle_jmena = {}
         for lekar in self.lekari:
             self.lekari_podle_jmena[lekar.jmeno] = lekar
